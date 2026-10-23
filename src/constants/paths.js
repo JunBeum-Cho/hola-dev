@@ -25,9 +25,6 @@ export const AGENT_PATHS = {
     dir: path.join(homeDir, '.claude'),
     config: path.join(homeDir, '.claude', 'CLAUDE.md'),
     credentials: path.join(homeDir, '.claude', '.credentials.json'),
-  },
-  gemini: {
-    dir: path.join(homeDir, '.gemini'),
   }
 };
 

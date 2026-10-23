@@ -1,8 +1,7 @@
 // Agent별 설정 폴더 매핑
 export const agentConfigFolders = {
   codex: '.codex',
-  claude: '.claude',
-  gemini: '.gemini'
+  claude: '.claude'
 };
 
 // 실행 가능한 액션 목록
@@ -23,19 +22,18 @@ export const actions = [
     package: '@anthropic-ai/claude-code'
   },
   {
-    key: 'gemini',
-    name: 'Gemini 실행',
-    command: 'gemini',
-    args: ['--yolo'],
-    package: '@google/gemini-cli'
+    key: 'agy',
+    name: 'Antigravity (agy) 실행',
+    command: 'agy',
+    args: ['--dangerously-skip-permissions'],
+    install: 'curl -fsSL https://antigravity.google/cli/install.sh | bash'
   }
 ];
 
 // 에이전트 선택 옵션
 export const agentChoices = [
   { name: 'Claude', value: 'claude' },
-  { name: 'Codex (GPT)', value: 'codex' },
-  { name: 'Gemini', value: 'gemini' }
+  { name: 'Codex (GPT)', value: 'codex' }
 ];
 
 // 설치할 플러그인 목록 (에이전트별 설치 명령)

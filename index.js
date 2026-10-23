@@ -260,15 +260,23 @@ async function main() {
   }
 
   if (!installed) {
+    const installCommand = action.install || `npm install -g ${action.package}`;
     console.log(chalk.green.bold('==============================================\n'));
     console.log(chalk.green.bold(`${action.command}가 설치되어 있지 않습니다. 설치를 시작합니다...`));
-    console.log(chalk.green.bold(`npm install -g ${action.package}\n`));
+    console.log(chalk.green.bold(`${installCommand}\n`));
     console.log(chalk.green.bold('==============================================\n'));
     try {
-      execSync(`npm install -g ${action.package}`, { stdio: 'inherit' });
-      console.log(chalk.green.bold(`\n${action.package} 설치 완료!\n`));
+      execSync(installCommand, { stdio: 'inherit' });
+      console.log(chalk.green.bold(`\n${action.command} 설치 완료!\n`));
     } catch (error) {
       console.error(chalk.red.bold(`\n설치 실패: ${error.message}\n`));
+      process.exit(1);
+    }
+
+    try {
+      await commandExists(action.command);
+    } catch {
+      console.log(chalk.yellow(`${action.command}를 PATH에서 찾을 수 없습니다. 새 터미널을 열고 다시 실행하세요.`));
       process.exit(1);
     }
   }
