@@ -1,17 +1,13 @@
-// Agent별 설정 폴더 매핑
-export const agentConfigFolders = {
-  codex: '.codex',
-  claude: '.claude'
-};
-
 // 실행 가능한 액션 목록
+// package가 있으면 npm 최신 버전과 비교해서 다를 때만 update를 실행하고, 없으면 매번 update를 실행
 export const actions = [
   {
     key: 'codex',
     name: 'Codex (GPT) 실행',
     command: 'codex',
     args: ['--dangerously-bypass-approvals-and-sandbox'],
-    package: '@openai/codex'
+    package: '@openai/codex',
+    update: 'codex update'
   },
   {
     key: 'claude',
@@ -19,21 +15,17 @@ export const actions = [
     command: 'claude',
     args: ['--dangerously-skip-permissions'],
     env: { IS_SANDBOX: '1' },
-    package: '@anthropic-ai/claude-code'
+    package: '@anthropic-ai/claude-code',
+    update: 'claude update'
   },
   {
     key: 'agy',
     name: 'Antigravity (agy) 실행',
     command: 'agy',
     args: ['--dangerously-skip-permissions'],
-    install: 'curl -fsSL https://antigravity.google/cli/install.sh | bash'
+    install: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
+    update: 'agy update'
   }
-];
-
-// 에이전트 선택 옵션
-export const agentChoices = [
-  { name: 'Claude', value: 'claude' },
-  { name: 'Codex (GPT)', value: 'codex' }
 ];
 
 // 설치할 플러그인 목록 (에이전트별 설치 명령)

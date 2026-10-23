@@ -6,13 +6,9 @@ import chalk from 'chalk';
 import path from 'path';
 
 // 모듈 import
-import { homeDir, configDir } from './src/constants/paths.js';
-import { copyFolderRecursive } from './src/utils/filesystem.js';
 import { loadConfig, saveConfig } from './src/utils/config.js';
 import {
-  agentConfigFolders,
   actions,
-  agentChoices,
   menuChoices,
   plugins
 } from './src/constants/agentModes.js';
@@ -91,19 +87,32 @@ async function checkForUpdates() {
   return false;
 }
 
-function setupAgentConfigs(selectedAgents) {
-  for (const agentKey of selectedAgents) {
-    const folderName = agentConfigFolders[agentKey];
-    if (!folderName) continue;
+// 최신 버전이 있으면 실행 전에 업데이트 (실패해도 기존 버전으로 계속 진행)
+function updateAgentIfOutdated(action) {
+  if (!action.update) return;
 
-    const srcFolder = path.join(configDir, folderName);
-    const destFolder = path.join(homeDir, folderName);
+  if (action.package) {
+    try {
+      const quiet = { encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] };
+      const currentVersion = execSync(`${action.command} --version`, quiet).match(/\d+\.\d+\.\d+/)?.[0];
+      const latestVersion = execSync(`npm view ${action.package} version`, quiet).trim();
 
-    if (copyFolderRecursive(srcFolder, destFolder)) {
-      console.log(chalk.green(`${folderName} → ~/${folderName} 복사 완료`));
-    } else {
-      console.log(chalk.yellow(`${folderName} 소스 폴더가 없습니다`));
+      if (currentVersion === latestVersion) {
+        console.log(chalk.gray(`${action.command} ${currentVersion} (최신 버전)`));
+        return;
+      }
+      console.log(chalk.cyan(`\n${action.command} 새 버전이 있습니다: ${currentVersion} → ${latestVersion}`));
+    } catch (error) {
+      console.error(chalk.yellow(`${action.command} 버전 확인 실패 (업데이트 건너뜀): ${error.message}`));
+      return;
     }
+  }
+
+  console.log(chalk.cyan(`${action.update}\n`));
+  try {
+    execSync(action.update, { stdio: 'inherit' });
+  } catch (error) {
+    console.error(chalk.yellow(`업데이트 실패 (기존 버전으로 계속 진행): ${error.message}`));
   }
 }
 
@@ -195,43 +204,21 @@ async function main() {
 
   let config = loadConfig();
 
-  if (!config || config.initialized !== true) {
-    const enableHighPerformance = await confirm({
-      message: '"최고성능모드"를 활성화 하시겠습니까?',
+  if (!config || config.pluginPrompted !== true) {
+    const shouldInstallPlugins = await confirm({
+      message: '플러그인을 설치하시겠습니까?',
       default: true
     });
 
-    if (enableHighPerformance) {
-      const selectedAgents = await checkbox({
-        message: '설정을 적용할 에이전트를 선택하세요 (스페이스바로 선택 / 엔터로 완료)',
-        instructions: false,
-        choices: agentChoices
-      });
-
-      if (selectedAgents.length > 0) {
-        console.log(chalk.cyan('설정 파일을 복사합니다...\n'));
-        setupAgentConfigs(selectedAgents);
-        console.log(chalk.green.bold('최고성능모드가 활성화되었습니다!\n'));
-      } else {
-        console.log(chalk.yellow.bold('선택된 에이전트가 없습니다.\n'));
-      }
-
-      config = {
-        ...(config || {}),
-        initialized: true,
-        highPerformanceMode: true,
-        selectedAgents
-      };
-    } else {
-      console.log(chalk.yellow.bold('최고 성능 모드가 비활성화되었습니다.\n'));
-      config = {
-        ...(config || {}),
-        initialized: true,
-        highPerformanceMode: false,
-        selectedAgents: []
-      };
+    if (shouldInstallPlugins) {
+      await installPlugins();
     }
 
+    config = {
+      ...(config || {}),
+      initialized: true,
+      pluginPrompted: true
+    };
     saveConfig(config);
   }
 
@@ -279,6 +266,8 @@ async function main() {
       console.log(chalk.yellow(`${action.command}를 PATH에서 찾을 수 없습니다. 새 터미널을 열고 다시 실행하세요.`));
       process.exit(1);
     }
+  } else {
+    updateAgentIfOutdated(action);
   }
 
   try {
