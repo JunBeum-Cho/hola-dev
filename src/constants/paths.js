@@ -13,7 +13,6 @@ export const homeDir = os.homedir();
 
 // 설정 디렉토리 (패키지 내부)
 export const configDir = path.join(PROJECT_ROOT, 'configs');
-export const agentsDir = path.join(PROJECT_ROOT, 'agents');
 
 // Agent별 홈 디렉토리 경로
 export const AGENT_PATHS = {
@@ -29,9 +28,6 @@ export const AGENT_PATHS = {
   },
   gemini: {
     dir: path.join(homeDir, '.gemini'),
-  },
-  crush: {
-    dir: path.join(homeDir, '.crush'),
   }
 };
 

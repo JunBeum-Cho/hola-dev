@@ -1,29 +1,21 @@
 #!/usr/bin/env node
-import { select, checkbox, confirm, input } from '@inquirer/prompts';
+import { select, checkbox, confirm } from '@inquirer/prompts';
 import { spawn, execSync } from 'child_process';
 import commandExists from 'command-exists';
 import chalk from 'chalk';
-import fs from 'fs';
 import path from 'path';
-import clipboardy from 'clipboardy';
 
 // 모듈 import
-import { homeDir, configDir, agentsDir, AGENT_PATHS } from './src/constants/paths.js';
-import { ensureDir, copyFolderRecursive, fileExists, deleteFileIfExists } from './src/utils/filesystem.js';
+import { homeDir, configDir } from './src/constants/paths.js';
+import { copyFolderRecursive } from './src/utils/filesystem.js';
 import { loadConfig, saveConfig } from './src/utils/config.js';
 import {
   agentConfigFolders,
-  agentModes,
   actions,
   agentChoices,
-  modeChoices,
-  menuChoices
+  menuChoices,
+  plugins
 } from './src/constants/agentModes.js';
-
-const LOCAL_AGENT_FILES = {
-  codex: 'AGENTS.md',
-  claude: 'CLAUDE.md'
-};
 
 // GitHub에서 최신 커밋 시간 가져오기
 async function getLatestCommitTime() {
@@ -115,16 +107,6 @@ function setupAgentConfigs(selectedAgents) {
   }
 }
 
-function getAgentModeStatus(config) {
-  const cwdKey = path.resolve(process.cwd());
-  const modeKey = config?.directories?.[cwdKey]?.agentMode?.mode ?? config?.agentMode?.mode;
-  if (!modeKey) return null;
-
-  const mode = agentModes[modeKey];
-  if (!mode) return null;
-  return `Codex: ${mode.codex.displayName} | Claude: ${mode.claude.displayName}`;
-}
-
 function ensureDirectoryConfig(config, directoryKey) {
   if (!config.directories || typeof config.directories !== 'object' || Array.isArray(config.directories)) {
     config.directories = {};
@@ -165,173 +147,44 @@ function markAgentInstalledForDirectory(config, directoryKey, agentKey, metadata
   };
 }
 
-async function setupHighPerformanceMode() {
-  const selectedAgents = await checkbox({
-    message: '설정을 적용할 에이전트를 선택하세요 (스페이스바로 선택 / 엔터로 완료)',
+async function installPlugins() {
+  const pluginChoices = plugins.flatMap(plugin =>
+    Object.keys(plugin.commands).map(agentKey => ({
+      name: `${plugin.name} (${agentKey})`,
+      value: { agentKey, commands: plugin.commands[agentKey] }
+    }))
+  );
+
+  const selectedPlugins = await checkbox({
+    message: '설치할 플러그인을 선택하세요 (스페이스바로 선택 / 엔터로 완료)',
     instructions: false,
-    choices: agentChoices
+    choices: pluginChoices
   });
 
-  if (selectedAgents.length > 0) {
-    console.log(chalk.cyan('\n설정 파일을 복사합니다...\n'));
-    setupAgentConfigs(selectedAgents);
-    console.log(chalk.green.bold('최고성능모드가 활성화되었습니다!\n'));
-
-    let config = loadConfig() || {};
-    config.initialized = true;
-    config.highPerformanceMode = true;
-    config.selectedAgents = selectedAgents;
-    saveConfig(config);
-  } else {
-    console.log(chalk.yellow.bold('선택된 에이전트가 없습니다.\n'));
-  }
-}
-
-async function setupAuthSettings() {
-  const authAction = await select({
-    message: 'Auth 작업을 선택하세요',
-    choices: [
-      { name: 'Auth 추출', value: 'extract' },
-      { name: 'Auth 주입', value: 'inject' }
-    ]
-  });
-
-  const authAgentChoices = [
-    { name: 'Codex', value: 'codex' },
-    { name: 'Claude', value: 'claude' },
-    { name: 'Gemini (미구현)', value: 'gemini', disabled: true }
-  ];
-
-  const selectedAgent = await select({
-    message: 'Agent를 선택하세요',
-    choices: authAgentChoices
-  });
-
-  const targetPath = selectedAgent === 'codex'
-    ? AGENT_PATHS.codex.auth
-    : AGENT_PATHS.claude.credentials;
-
-  if (authAction === 'extract') {
-    try {
-      if (!fileExists(targetPath)) {
-        console.error(chalk.red(`파일이 존재하지 않습니다: ${targetPath}`));
-        return;
-      }
-      const content = fs.readFileSync(targetPath, 'utf8');
-      const singleLineContent = JSON.stringify(JSON.parse(content));
-      clipboardy.writeSync(singleLineContent);
-      console.log(chalk.green(`${selectedAgent} 인증 정보를 클립보드에 복사했습니다.`));
-      console.log(chalk.gray(`경로: ${targetPath}`));
-    } catch (error) {
-      console.error(chalk.red(`파일 읽기 실패: ${error.message}`));
-    }
-  } else {
-    const authContent = await input({
-      message: `${selectedAgent} 인증 정보를 붙여넣으세요:`
-    });
-
-    if (!authContent || authContent.trim() === '') {
-      console.log(chalk.yellow('입력이 취소되었습니다.'));
-      return;
-    }
-
-    try {
-      const dir = path.dirname(targetPath);
-      ensureDir(dir);
-      fs.writeFileSync(targetPath, authContent, 'utf8');
-      console.log(chalk.green(`${selectedAgent} 인증 정보를 저장했습니다.`));
-      console.log(chalk.gray(`경로: ${targetPath}`));
-    } catch (error) {
-      console.error(chalk.red(`파일 저장 실패: ${error.message}`));
-    }
-  }
-}
-
-async function setupAgentMode() {
-  const config = loadConfig() || {};
-  const cwd = process.cwd();
-  const cwdKey = path.resolve(cwd);
-
-  const currentStatus = getAgentModeStatus(config);
-  if (currentStatus) {
-    console.log(chalk.cyan(`\n현재 Agent 모드: ${currentStatus}\n`));
-  }
-
-  const selectedMode = await select({
-    message: 'Agent 모드를 선택하세요',
-    choices: modeChoices
-  });
-
-  if (selectedMode === 'reset') {
-    try {
-      const localCodexPath = path.join(cwd, LOCAL_AGENT_FILES.codex);
-      const localClaudePath = path.join(cwd, LOCAL_AGENT_FILES.claude);
-
-      if (deleteFileIfExists(localCodexPath)) {
-        console.log(chalk.green(`./${LOCAL_AGENT_FILES.codex} 삭제 완료`));
-      }
-      if (deleteFileIfExists(localClaudePath)) {
-        console.log(chalk.green(`./${LOCAL_AGENT_FILES.claude} 삭제 완료`));
-      }
-
-      const updatedConfig = { ...config };
-      if (updatedConfig.directories?.[cwdKey]?.agentMode) {
-        delete updatedConfig.directories[cwdKey].agentMode;
-
-        if (Object.keys(updatedConfig.directories[cwdKey]).length === 0) {
-          delete updatedConfig.directories[cwdKey];
-        }
-        if (Object.keys(updatedConfig.directories).length === 0) {
-          delete updatedConfig.directories;
-        }
-      }
-
-      delete updatedConfig.agentMode;
-      saveConfig(updatedConfig);
-
-      console.log(chalk.green.bold('\nAgent 모드가 초기화되었습니다!\n'));
-    } catch (error) {
-      console.error(chalk.red.bold(`초기화 실패: ${error.message}`));
-    }
+  if (selectedPlugins.length === 0) {
+    console.log(chalk.yellow.bold('선택된 플러그인이 없습니다.\n'));
     return;
   }
 
-  const mode = agentModes[selectedMode];
+  for (const { agentKey, commands } of selectedPlugins) {
+    try {
+      await commandExists(agentKey);
+    } catch {
+      console.log(chalk.yellow(`${agentKey}가 설치되어 있지 않아 건너뜁니다.`));
+      continue;
+    }
 
-  try {
-    const localCodexPath = path.join(cwd, LOCAL_AGENT_FILES.codex);
-    const localClaudePath = path.join(cwd, LOCAL_AGENT_FILES.claude);
-
-    const codexSrcPath = path.join(agentsDir, mode.codex.file);
-    fs.copyFileSync(codexSrcPath, localCodexPath);
-    console.log(chalk.green(`./${LOCAL_AGENT_FILES.codex} 생성 완료`));
-
-    const claudeSrcPath = path.join(agentsDir, mode.claude.file);
-    fs.copyFileSync(claudeSrcPath, localClaudePath);
-    console.log(chalk.green(`./${LOCAL_AGENT_FILES.claude} 생성 완료`));
-
-    const updatedConfig = { ...config };
-
-    const directoryConfig = ensureDirectoryConfig(updatedConfig, cwdKey);
-    directoryConfig.agentMode = {
-      mode: selectedMode,
-      codex: mode.codex.displayName,
-      claude: mode.claude.displayName,
-      files: {
-        codex: LOCAL_AGENT_FILES.codex,
-        claude: LOCAL_AGENT_FILES.claude
-      },
-      updatedAt: new Date().toISOString()
-    };
-
-    markAgentInstalledForDirectory(updatedConfig, cwdKey, 'codex', { source: 'agentMode' });
-    markAgentInstalledForDirectory(updatedConfig, cwdKey, 'claude', { source: 'agentMode' });
-
-    delete updatedConfig.agentMode;
-    saveConfig(updatedConfig);
-  } catch (error) {
-    console.error(chalk.red.bold(`Agent 모드 설정 실패: ${error.message}`));
+    for (const command of commands) {
+      console.log(chalk.cyan(`\n${command}`));
+      try {
+        execSync(command, { stdio: 'inherit' });
+      } catch (error) {
+        console.error(chalk.red(`실패 (계속 진행): ${error.message}`));
+      }
+    }
   }
+
+  console.log(chalk.green.bold('\n플러그인 설치를 마쳤습니다.\n'));
 }
 
 async function main() {
@@ -382,52 +235,13 @@ async function main() {
     saveConfig(config);
   }
 
-  const agentModeStatus = getAgentModeStatus(config);
-  if (agentModeStatus) {
-    console.log(chalk.cyan.bold(`\n[Active Agent Mode] ${agentModeStatus}\n`));
-  }
-
   const selection = await select({
     message: '실행할 명령을 선택하세요',
     choices: menuChoices
   });
 
-  if (selection === 'copy-multi-agent-prompt') {
-    const MULTI_AGENT_PROMPT = `너는 퀀트 5년차 Senior Quant Trading Engineer 이야. 시장에 대해서 매우 잘알고 코드가 어떻게 돌아가는지에 대해서 그 누구보다도 잘알고 실수하나 없는 완벽한 Engineer이야.
-    하지만 그 누구도 실수가 아예 없을 수 없으며 더 좋은 코드와 알고리즘을 만들기 위해 Principal Engineer 와 Staff Engineer와 함께 개발을 진행하고 있어.
-    아래에 있는 Instruction을 완벽하게 파악하고 수정을 실행하기 전에 Principal Engineer 와 Staff Engineer 와 함께 검토를 거쳐야 해.
-    { Princial Engineer: gemini -p "TEXT" --model gemini-2.5-pro 2>/dev/null, Staff Engineer: claude --model opus -p "TEXT" } 를 통해서 의견을 얻을 수 있어.
-
-
-    너의 의견을 매우매우 디테일하게 정리해서 물어보고 만약 만장일치가 나오지 않는다면 왜 그렇게 생각하는지 다시 물어보고 토론을 거쳐서 만장일치가 나올때까지 이 과정을 반복해줘.
-    만약 그 과정에서 너나 상대방이 혹시라도 틀렸거나 모호하다면 다시 수정안을 검토하고 토론 과정을 거쳐서 Best 답안을 도출해줘.
-    DO NOT REVISE THE CODE BEFORE PRINCIPAL ENGINEER AND STAFF ENGINEER'S APPROVAL.
-    참고로 살펴봐야할 항목들이 여러개라면 Princial Engineer와 Staff Engineer 에게 한번에 물어보지말고 하나하나씩 물어봐줘. 그리고 물어볼때는 꼭!! 파일 경로를 명시해줘야해.
-
-    [Prompt]`;
-
-    try {
-      clipboardy.writeSync(MULTI_AGENT_PROMPT);
-      console.log(chalk.green(`"${MULTI_AGENT_PROMPT}" 문구를 클립보드에 복사했습니다`));
-      process.exit(0);
-    } catch (error) {
-      console.error(chalk.red(`클립보드 복사 실패: ${error.message}`));
-      process.exit(1);
-    }
-  }
-
-  if (selection === 'setup_agent_mode') {
-    await setupAgentMode();
-    return main();
-  }
-
-  if (selection === 'setup_high_performance') {
-    await setupHighPerformanceMode();
-    return main();
-  }
-
-  if (selection === 'auth_settings') {
-    await setupAuthSettings();
+  if (selection === 'install_plugins') {
+    await installPlugins();
     return main();
   }
 
