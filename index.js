@@ -10,7 +10,8 @@ import { loadConfig, saveConfig } from './src/utils/config.js';
 import {
   actions,
   menuChoices,
-  plugins
+  plugins,
+  installTargetCommands
 } from './src/constants/agentModes.js';
 
 // GitHub에서 최신 커밋 시간 가져오기
@@ -176,10 +177,11 @@ async function installPlugins() {
   }
 
   for (const { agentKey, commands } of selectedPlugins) {
+    const requiredCommand = installTargetCommands[agentKey] || agentKey;
     try {
-      await commandExists(agentKey);
+      await commandExists(requiredCommand);
     } catch {
-      console.log(chalk.yellow(`${agentKey}가 설치되어 있지 않아 건너뜁니다.`));
+      console.log(chalk.yellow(`${requiredCommand}가 설치되어 있지 않아 건너뜁니다.`));
       continue;
     }
 

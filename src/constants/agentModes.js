@@ -51,8 +51,21 @@ export const plugins = [
         'claude plugin install superdesign@claude-plugins-official'
       ]
     }
+  },
+  {
+    name: 'stageshow',
+    commands: {
+      skill: [
+        'npx skills add benjitaylor/skills --skill stageshow'
+      ]
+    }
   }
 ];
+
+// 설치 대상별로 필요한 CLI (없으면 대상 이름 자체를 명령으로 확인)
+export const installTargetCommands = {
+  skill: 'npx'
+};
 
 // 메뉴 선택지 생성
 export const menuChoices = [
