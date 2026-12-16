@@ -40,6 +40,9 @@ export const plugins = [
       codex: [
         'codex plugin marketplace add iha2/superlite',
         'codex plugin add superlite@superlite-dev'
+      ],
+      agy: [
+        'agy plugin install https://github.com/iha2/superlite'
       ]
     }
   },
